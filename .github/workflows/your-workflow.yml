@@ -15,21 +15,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Unzip project (if uploaded as a zip)
-        run: |
-          mkdir -p _proj
-          find . -maxdepth 1 -name "*.zip" -print0 | while IFS= read -r -d '' Z; do
-            echo "Unzipping: $Z"
-            unzip -q -o "$Z" -d _proj
-          done
-
-      - name: Find project folder
+      - name: Find project (zip or source)
         id: proj
         run: |
-          G=$(find . -name gradlew -not -path "./.git/*" | head -1)
+          shopt -s nullglob
+          ZIPS=(*.zip)
+          if [ ${#ZIPS[@]} -gt 1 ]; then
+            echo "::error::Repo-te ekadhik zip ache: ${ZIPS[*]}. Shudhu ekta rakho."
+            exit 1
+          fi
+          ROOT=.
+          if [ ${#ZIPS[@]} -eq 1 ]; then
+            echo "Unzipping: ${ZIPS[0]}"
+            unzip -q -o "${ZIPS[0]}" -d _proj
+            ROOT=_proj
+          fi
+          G=$(find "$ROOT" -name gradlew -not -path "*/.git/*" | head -1)
           if [ -z "$G" ]; then
-            echo "gradlew paoa jay nai. Repo-te ei file gulo ache:"
-            find . -maxdepth 2 -not -path "./.git/*" | head -60
+            echo "::error::gradlew paoa jay nai"
+            find "$ROOT" -maxdepth 2 -not -path "*/.git*" | head -60
             exit 1
           fi
           DIR=$(dirname "$G")
@@ -43,13 +47,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Make gradlew executable
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: chmod +x gradlew
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Build debug APK
         working-directory: ${{ steps.proj.outputs.dir }}
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -57,3 +62,7 @@ jobs:
           name: MYRA-5.2.67-debug
           path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Unit tests
+        working-directory: ${{ steps.proj.outputs.dir }}
+        run: ./gradlew testDebugUnitTest --stacktrace
